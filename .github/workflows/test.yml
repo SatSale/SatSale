@@ -8,14 +8,14 @@ jobs:
     runs-on: ${{ matrix.os }}
     strategy:
       matrix:
-        bitcoind-version: ["26.1"]
+        bitcoind-version: ["32.1"]
         python-version: ["3.12", "3.13"]
         os: [ubuntu-latest]
 
     steps:
-      - uses: actions/checkout@v2
+      - uses: actions/checkout@v7
       - name: Set up Python ${{ matrix.python-version }}
-        uses: actions/setup-python@v2
+        uses: actions/setup-python@v7
         with:
           python-version: ${{ matrix.python-version }}
       - name: Lint with flake8
@@ -24,7 +24,7 @@ jobs:
           pip3 install flake8
           ./test/lint/lint-python.sh
       - name: Cache bitcoind
-        uses: actions/cache@v3
+        uses: actions/cache@v6
         env:
           cache-name: bitcoind
           BITCOIND_VERSION: ${{ matrix.bitcoind-version }}
