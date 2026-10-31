@@ -37,10 +37,10 @@ class xpub(node.node):
                         self.config["xpub"]
                     )
                 )
-                logging.warn(
+                logging.warning(
                     "YOU MUST CHECK THIS MATCHES THE FIRST ADDRESS IN YOUR WALLET:"
                 )
-                logging.warn(self.get_address_at_index(next_n))
+                logging.warning(self.get_address_at_index(next_n))
                 time.sleep(10)
 
             logging.info("Fetching blockchain info from {}".format(

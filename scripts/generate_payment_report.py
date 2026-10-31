@@ -2,7 +2,7 @@ import argparse
 import csv
 import os
 import sys
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 
 sys.path.append(os.path.join(os.path.dirname(__file__), ".."))
@@ -90,8 +90,8 @@ def main():
                 else:
                     address = invoice["address"]
                 reportwriter.writerow([
-                    datetime.utcfromtimestamp(
-                        int(invoice["time"])).strftime("%Y-%m-%d"),
+                    datetime.fromtimestamp(
+                        int(invoice["time"]), timezone.utc).strftime("%Y-%m-%d"),
                     invoice["uuid"],
                     invoice["base_value"],
                     invoice["base_currency"],
