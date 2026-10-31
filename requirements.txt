@@ -1,20 +1,20 @@
 qrcode==7.3
-Flask==2.2.5
-flask_cors==3.0.10
+Flask==3.1.3
+flask_cors==6.0.5
 MarkupSafe==2.1.3
-requests==2.31.0
-gunicorn==20.0.4
+requests==2.34.2
+gunicorn==26.2.0
 Pillow==12.3.0
-protobuf==3.19.5
-flask_restx==1.3.0
-Werkzeug==2.3.8
+protobuf==6.33.6
+flask_restx==1.3.2
+Werkzeug==3.1.9
 PySocks==1.7.1
 toml==0.10.2
 bip-utils==2.7.0
 base58==2.1.1
 
 # For lightning (optional)
-setuptools==65.5.1
-lnd-grpc-client==0.3.22
+setuptools==84.2.1
+lnd-grpc-client==0.6.0
 pyln-client==0.10.2.post3
 blue_wallet_client==0.0.13
