@@ -19,7 +19,7 @@ class PriceFeed(ABC):
         if self._price_feed_url is not None:
             for i in range(config.connection_attempts):
                 try:
-                    r = requests.get(self._price_feed_url)
+                    r = requests.get(self._price_feed_url, timeout=15)
                     self._price_data = r.json()
                     return
                 except Exception as e:
@@ -70,6 +70,8 @@ class PriceFeed(ABC):
                 float_value = float(base_amount) / exchange_rate
             except Exception as e:
                 logging.error(e)
+                raise RuntimeError(
+                    "Could not convert amount {!r}.".format(base_amount))
 
             return round(float_value, 8)
 

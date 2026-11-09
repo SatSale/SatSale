@@ -108,6 +108,10 @@ gunicorn -w 1 -b 0.0.0.0:8000 satsale:app
 
 That's it! You should now be able to view your SatSale server at `http://YOUR_SERVER_IP:8000/`. If running locally, this will be `127.0.0.1:8000`.
 
+> **Security: do not expose gunicorn directly.** SatSale has **no built-in authentication or TLS**. The `0.0.0.0:8000` bind above would put the unauthenticated API and the Swagger UI (`/docs/`) on the public internet in cleartext. In production you **must** run SatSale behind a reverse proxy (e.g. nginx or Caddy) that terminates HTTPS, bind gunicorn to localhost only with `-b 127.0.0.1:8000`, and never port-forward the raw gunicorn port. See [HTTPS instructions](docs/HTTPS.md).
+>
+> The API endpoints are unauthenticated by design (public donation/checkout), so anyone who can reach the port can create invoices, which is another reason to keep SatSale behind a proxy and to consider rate limiting.
+
 If running on a Raspberry Pi, you will want to [forward port 8000 in your router settings](https://user-images.githubusercontent.com/24557779/105681219-f0f5fd80-5f44-11eb-942d-b574367a161f.png) so that SatSale is also visible at your external IP address. You might have to allow gunicorn through your firewall with `sudo ufw allow 8000`.
 
 You will want to run gunicorn with nohup so it continues serving in the background:
@@ -152,6 +156,14 @@ lightning_address_comment = "Thank you for your support <3"
 Run SatSale on a separate machine to your node, ensuring your node IP is not exposed.
 When possible, host on a machine where your node only has access to a **watch-only** wallet.
 Similarly, for lightning, use an `invoice.macaroon` not `admin.macaroon` unless required.
+
+**Secure the secrets.** Restrict permissions on the sensitive files in SatSale's working directory so only your user can read them:
+
+```
+chmod 600 SatSale_API_key config.toml database.db
+```
+
+Also `chmod 600 tls.cert` and your macaroon file (e.g. `invoice.macaroon`) if present. `config.toml` holds your node's RPC password and `database.db` holds invoice and webhook data.
 
 ### Payment Gateway (Woocommerce)
 

@@ -11,11 +11,16 @@ def open_tunnel(host, port):
         command = [
             "ssh",
             "-q",
+            "-o",
+            "BatchMode=yes",
+            "-o",
+            "ExitOnForwardFailure=yes",
             "-N",
             "-L",
             "{}:localhost:{}".format(port, port),
             config.tunnel_host,
-            "-p {}".format(config.tunnel_port),
+            "-p",
+            str(config.tunnel_port),
         ]
         logging.info("Opening tunnel to {}.".format(" ".join(command)))
         return subprocess.Popen(command)
@@ -36,11 +41,16 @@ def clightning_unix_domain_socket_ssh(rpc_file, rpc_store_dir=None):
     try:
         command = [
             "ssh",
+            "-o",
+            "BatchMode=yes",
+            "-o",
+            "ExitOnForwardFailure=yes",
             "-nNT",
             "-L",
             "{}:{}".format(local_file, rpc_file),
             "{}".format(config.tunnel_host),
-            "-p {}".format(config.tunnel_port),
+            "-p",
+            str(config.tunnel_port),
             ]
         logging.info("Opening tunnel to {}.".format(" ".join(command)))
         tunnel_proc = subprocess.Popen(command)

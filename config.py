@@ -113,6 +113,9 @@ if currency_provider not in ["COINDESK", "COINGECKO"]:
 
 host = get_opt("host", "127.0.0.1")
 api_key_path = get_opt("api_key_path", "SatSale_API_key")
+# Cross-origin origins allowed to call the API. "*" keeps the current
+# open behaviour; set to a domain (or list) to restrict.
+cors_origins = get_opt("cors_origins", "*")
 tunnel_host = get_opt("tunnel_host", None)
 tunnel_port = get_opt("tunnel_port", 22)
 tor_proxy = get_opt("tor_proxy", None)

@@ -1,5 +1,6 @@
 import logging
 import requests
+import sqlite3
 import sys
 import time
 from base58 import b58decode_check, b58encode_check
@@ -10,8 +11,13 @@ from bip_utils import \
 from decimal import Decimal
 from typing import Tuple
 
+import config
 from node import node
 from payments import database
+
+# Timeout (seconds) for all block-explorer HTTP calls so a stalled
+# upstream cannot pin a worker indefinitely.
+EXPLORER_TIMEOUT = 15
 
 
 class InvalidExtendedPublicKeyError(RuntimeError):
@@ -53,12 +59,42 @@ class xpub(node.node):
     def check_payment(self, address: str, slow: bool = True) -> Tuple[Decimal, Decimal]:
         conf_paid, unconf_paid = Decimal(0), Decimal(0)
         try:
-            r = requests.get("{}/address/{}".format(
-                self.config["api_url"], address))
+            api_url = self.config["api_url"]
+            # Current chain tip, needed to turn a confirmation block height
+            # into a confirmation count.
+            tip = int(requests.get(
+                "{}/blocks/tip/height".format(api_url),
+                timeout=EXPLORER_TIMEOUT).text)
+
+            # All transactions touching this address. Summing the outputs
+            # that pay the address (rather than chain_stats.funded_txo_sum)
+            # lets us weigh each receipt by its own confirmation depth, so
+            # config.required_confirmations is actually enforced.
+            r = requests.get(
+                "{}/address/{}/txs".format(api_url, address),
+                timeout=EXPLORER_TIMEOUT)
             r.raise_for_status()
-            stats = r.json()
-            conf_paid = Decimal(stats["chain_stats"]["funded_txo_sum"] / (10 ** 8))
-            unconf_paid = Decimal(stats["mempool_stats"]["funded_txo_sum"] / (10 ** 8))
+            txs = r.json()
+
+            required = config.required_confirmations
+            for tx in txs:
+                received = sum(
+                    Decimal(vout["value"]) for vout in tx.get("vout", [])
+                    if vout.get("scriptpubkey_address") == address)
+                if received == 0:
+                    continue
+                status = tx.get("status", {})
+                if status.get("confirmed") and status.get("block_height"):
+                    depth = tip - int(status["block_height"]) + 1
+                else:
+                    depth = 0
+                if depth >= required:
+                    conf_paid += received
+                else:
+                    unconf_paid += received
+
+            conf_paid = conf_paid / (10 ** 8)
+            unconf_paid = unconf_paid / (10 ** 8)
 
             # Don't request too often
             if slow and (conf_paid == 0):
@@ -145,7 +181,13 @@ class xpub(node.node):
         while True:
             n = self.get_next_address_index(self.config["xpub"])
             address = self.get_address_at_index(n)
-            database.add_generated_address(n, address, self.config["xpub"])
+            try:
+                database.add_generated_address(n, address, self.config["xpub"])
+            except sqlite3.IntegrityError:
+                # Another concurrent request claimed this index first
+                # (UNIQUE(xpub, n)); recompute and try the next one so the
+                # same address is never handed to two invoices.
+                continue
             conf_paid, unconf_paid = self.check_payment(address, slow=False)
             if conf_paid == 0 and unconf_paid == 0:
                 break

@@ -1,3 +1,4 @@
+import html
 import requests
 import logging
 
@@ -8,12 +9,23 @@ def get_paynym(nym):
     if nym is None:
         return None
 
-    r = requests.get(paynym_site + nym)
+    try:
+        r = requests.get(paynym_site + nym, timeout=10)
+    except requests.RequestException as e:
+        logging.error("Failed to fetch paynym: {}".format(e))
+        return None
 
-    if r.status_code == 200:
-        nym_html = r.text
-        nym_html = nym_html.split('<span class="paycode">')[1].split("</span>")[0]
-        return nym_html
+    if r.status_code != 200 or '<span class="paycode">' not in r.text:
+        logging.error(
+            "Unexpected response from paynym site (status {}).".format(
+                r.status_code
+            )
+        )
+        return None
+
+    nym_html = r.text
+    nym_html = nym_html.split('<span class="paycode">')[1].split("</span>")[0]
+    return nym_html
 
 
 def insert_paynym_html(nym):
@@ -26,18 +38,34 @@ def insert_paynym_html(nym):
         return
 
     payment_code = get_paynym(nym)
-    avatar_url = paynym_site + "{}/avatar".format(payment_code)
-    codeimage_url = paynym_site + "{}/codeimage".format(payment_code)
+    if payment_code is None:
+        logging.error("Could not retrieve paynym payment code; skipping.")
+        return
+
+    safe_payment_code = html.escape(payment_code)
+    avatar_url = paynym_site + "{}/avatar".format(safe_payment_code)
+    codeimage_url = paynym_site + "{}/codeimage".format(safe_payment_code)
 
     logging.info("Fetching paynym images...")
 
-    avatar_data = requests.get(avatar_url).content
-    with open("static/avatar.png", "wb") as f:
-        f.write(avatar_data)
+    try:
+        avatar_r = requests.get(avatar_url, timeout=10)
+        codeimage_r = requests.get(codeimage_url, timeout=10)
+    except requests.RequestException as e:
+        logging.error("Failed to fetch paynym images: {}".format(e))
+        return
 
-    codeimage_data = requests.get(codeimage_url).content
+    if avatar_r.status_code != 200 or codeimage_r.status_code != 200:
+        logging.error("Unexpected response fetching paynym images.")
+        return
+
+    with open("static/avatar.png", "wb") as f:
+        f.write(avatar_r.content)
+
     with open("static/codeimage.png", "wb") as f:
-        f.write(codeimage_data)
+        f.write(codeimage_r.content)
+
+    safe_nym = html.escape(nym)
 
     css_html = """
     <style>
@@ -89,7 +117,7 @@ def insert_paynym_html(nym):
         + """
         <small style="vertical-align:middle"><a href="{}" target="_blank">{}</a></small>
         """.format(
-            paynym_site + nym, nym
+            html.escape(paynym_site + nym), safe_nym
         )
         + """
     </div>

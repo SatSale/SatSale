@@ -1,15 +1,19 @@
 import os
+import sqlite3
 import sys
 import tempfile
 import time
 import uuid
+
+import pytest
 
 sys.path.append(os.path.join(os.path.dirname(__file__), ".."))
 from node.xpub import xpub
 from payments.database import \
     create_database, migrate_database, write_to_database, \
     load_invoice_from_db, load_invoices_from_db, \
-    add_generated_address, get_next_address_index
+    add_generated_address, get_next_address_index, \
+    claim_invoice_completion
 
 
 DB_NAME = tempfile.NamedTemporaryFile().name
@@ -69,4 +73,45 @@ def test_database_invoices() -> None:
     assert (invoice0["rhash"] is None)
     assert (invoices[0]["bolt11_invoice"] is None)
     assert (invoice0["bolt11_invoice"] is None)
+    _drop_test_db()
+
+
+def _write_min_invoice(invoice_uuid: str) -> None:
+    write_to_database({
+        "uuid": invoice_uuid,
+        "base_currency": "USD",
+        "base_value": 1,
+        "btc_value": 0.00004856,
+        "method": "lightning",
+        "time": time.time(),
+        "webhook": None,
+        "onchain_dust_limit": 0.00000546,
+        "address": "testaddr",
+        "rhash": None,
+        "bolt11_invoice": None,
+        "message": "x",
+    }, DB_NAME)
+
+
+def test_claim_invoice_completion_is_once_only() -> None:
+    _create_test_db()
+    invoice_uuid = str(uuid.uuid4().hex)
+    _write_min_invoice(invoice_uuid)
+    # Only the first claim wins; replays (the /completepayment replay) lose.
+    assert claim_invoice_completion(invoice_uuid, DB_NAME) is True
+    assert claim_invoice_completion(invoice_uuid, DB_NAME) is False
+    assert claim_invoice_completion(invoice_uuid, DB_NAME) is False
+    # Unknown uuid never wins a claim.
+    assert claim_invoice_completion("does-not-exist", DB_NAME) is False
+    _drop_test_db()
+
+
+def test_generated_address_index_is_unique() -> None:
+    _create_test_db()
+    test_xpub = "xpub6C5uh2bEhmF8ck3LSnNsj261dt24wrJHMcsXcV25MjrYNo3ZiduE3pS2Xs7nKKTR6kGPDa8jemxCQPw6zX2LMEA6VG2sypt2LUJRHb8G63i"
+    add_generated_address(0, "addr0", test_xpub, DB_NAME)
+    # Re-issuing the same (xpub, index) must fail, so two concurrent invoices
+    # can never be handed the same address.
+    with pytest.raises(sqlite3.IntegrityError):
+        add_generated_address(0, "addr0", test_xpub, DB_NAME)
     _drop_test_db()

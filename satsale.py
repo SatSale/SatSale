@@ -6,6 +6,7 @@ from flask import (
 )
 from flask_restx import Resource, Api, fields
 from flask_cors import CORS
+import math
 import time
 import os
 import uuid
@@ -36,16 +37,19 @@ from utils import btc_amount_format
 from gateways import woo_webhook
 
 app = Flask(__name__)
-CORS(app)
+# Origins allowed to call the API cross-site. Defaults to "*" (the API has
+# no cookies or sessions), but operators can lock it down via config.
+CORS(app, origins=config.cors_origins)
 
-# Load a SatSale API key or create a new one
-if os.path.exists("SatSale_API_key"):
-    with open("SatSale_API_key", "r") as f:
+# Load a SatSale API key or create a new one, at the configured path.
+api_key_path = config.api_key_path
+if os.path.exists(api_key_path):
+    with open(api_key_path, "r") as f:
         app.config["SECRET_KEY"] = f.read().strip()
-    if os.stat("SatSale_API_key").st_mode & 0o077:
-        os.chmod("SatSale_API_key", 0o600)
+    if os.stat(api_key_path).st_mode & 0o077:
+        os.chmod(api_key_path, 0o600)
 else:
-    fd = os.open("SatSale_API_key",
+    fd = os.open(api_key_path,
                  os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
     with os.fdopen(fd, "w") as f:
         app.config["SECRET_KEY"] = os.urandom(64).hex()
@@ -143,9 +147,26 @@ class create_payment(Resource):
         "Create Payment"
         """Initiate a new payment with an `amount` in specified currency."""
         base_amount = request.args.get("amount")
+        # Reject missing, non-numeric, non-finite (nan/inf) or non-positive
+        # amounts before any work is done, so they cannot burn an address
+        # or crash the conversion.
+        try:
+            base_amount_value = float(base_amount)
+        except (TypeError, ValueError):
+            return {"message": "Invalid amount."}, 400
+        if not math.isfinite(base_amount_value) or base_amount_value <= 0:
+            return {"message": "Invalid amount."}, 400
+
         currency = request.args.get("currency")
         if currency is None:
             currency = config.base_currency
+        # Only currencies the operator configured are allowed; this also
+        # blocks the currency-substitution trick against the WooCommerce
+        # amount check and avoids 500s on unknown price-feed currencies.
+        if currency not in config.supported_currencies:
+            logging.warning("Rejected unsupported currency {}".format(currency))
+            return {"message": "Unsupported currency."}, 400
+
         payment_method = request.args.get("method")
         if payment_method is None:
             payment_method = enabled_payment_methods[0]
@@ -192,6 +213,19 @@ class create_payment(Resource):
                 )
             )
             return {"message": "Amount below dust limit."}, 406
+
+        # Lightning has no dust floor, so guard against invoices at or below
+        # the underpay tolerance, which would otherwise be considered paid
+        # with nothing actually received.
+        if (not node.is_onchain) and btc_value <= config.allowed_underpay_amount:
+            logging.warning(
+                "Requested lightning payment for {} {} at or below the "
+                "underpay tolerance ({})".format(
+                    base_amount, currency,
+                    btc_amount_format(config.allowed_underpay_amount),
+                )
+            )
+            return {"message": "Amount too small."}, 406
 
         if config.store_name:
             invoice_uuid = "{}-{}".format(config.store_name, str(uuid.uuid4().hex))
@@ -300,7 +334,12 @@ class complete_payment(Resource):
         if status["payment_complete"] != 1:
             return {"message": "You havent paid you stingy bastard"}
 
-        if (config.liquid_address is not None) and (
+        # Claim completion atomically. Only the first call for this invoice
+        # performs the irreversible Liquid swap, so repeated or replayed
+        # /completepayment calls cannot drain the node by swapping again.
+        first_completion = database.claim_invoice_completion(uuid)
+
+        if first_completion and (config.liquid_address is not None) and (
             invoice["method"] == "lightning"
         ):
             weakhands.swap_lnbtc_for_lusdt(

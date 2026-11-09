@@ -98,8 +98,18 @@ class clightning(node.node):
             conf_paid = Decimal(0)
             unconf_paid = Decimal(0)
         else:
+            # CLN renamed msatoshi_received to amount_received_msat in v0.12
+            # and later removed the old field, so read whichever is present.
+            received = invoice.get("amount_received_msat")
+            if received is None:
+                received = invoice.get("msatoshi_received")
+            # Value may be a pyln Millisatoshi, a plain int, or a "123msat"
+            # string; normalise to an integer number of millisatoshis.
+            if isinstance(received, str):
+                received = received.removesuffix("msat")
+            received_msat = int(received)
             # Store amount paid and convert to BTC units
-            conf_paid = Decimal(invoice["msatoshi_received"]) / 10 ** (3 + 8)
+            conf_paid = Decimal(received_msat) / 10 ** (3 + 8)
             unconf_paid = Decimal(0)
 
         return conf_paid, unconf_paid

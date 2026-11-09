@@ -134,6 +134,7 @@ function satsale_init_gateway_class() {
          	 */
          	$args = array(
                 'amount' => $order->get_total(),
+                'currency' => get_woocommerce_currency(),
                 'w_url' => $this->callback_URL,
                 'id' => $order_id
 			);
@@ -170,13 +171,16 @@ function satsale_init_gateway_class() {
             // This secret is generated within the python backend (gateways/woo_webhook.py)
             // For the payment to succeed, this will be provided in the success request header
             // once the payment has been confirmed by the python backend.
-            // By confirming it matches the order details (amount * id) we know that
-            // the order has not been tampered with after leaving the php payment gateway.
+            // By confirming it matches the order details (amount, currency)
+            // we know that the order has not been tampered with after leaving
+            // the php payment gateway. The currency is bound here (server
+            // side) so a payment made in a different, cheaper currency cannot
+            // satisfy an order priced in the store currency.
             $order_secret_seed = (int)($order->get_total() * 100.0);
-            $order_secret_seed_str = (string)$order_secret_seed;
-            $secret = hash_hmac('sha256', $order_secret_seed, $key);
+            $order_secret_seed_str = (string)$order_secret_seed . ':' . get_woocommerce_currency();
+            $secret = hash_hmac('sha256', $order_secret_seed_str, $key);
 
-            if ($headers['X-Secret'] != $secret) {
+            if (!hash_equals($secret, (string)$headers['X-Secret'])) {
                 header( 'HTTP/1.1 403 Forbidden' );
 				return 1;
             }

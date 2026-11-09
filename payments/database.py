@@ -1,3 +1,4 @@
+import os
 import sqlite3
 import logging
 
@@ -11,6 +12,12 @@ def create_database(name: str = DEFAULT_DATABASE) -> None:
         conn.execute(
             "CREATE TABLE payments (uuid TEXT, fiat_value DECIMAL, btc_value DECIMAL, method TEXT, address TEXT, time DECIMAL, webhook TEXT, rhash TEXT)"
         )
+    # The database holds invoice and webhook data; keep it owner-only.
+    try:
+        os.chmod(name, 0o600)
+    except OSError as e:
+        logging.warning("Could not restrict permissions on {}: {}".format(
+            name, e))
     return
 
 
@@ -95,7 +102,25 @@ def migrate_database(name: str = DEFAULT_DATABASE) -> None:
             conn.execute("ALTER TABLE payments ADD message TEXT")
         _set_database_schema_version(6, name)
 
-    #if schema_version < 7:
+    if schema_version < 7:
+        _log_migrate_database(
+            6, 7, "Add completed flag and enforce unique address index")
+        with sqlite3.connect(name) as conn:
+            conn.execute(
+                "ALTER TABLE payments ADD completed INTEGER DEFAULT 0")
+            # Drop any duplicate generated addresses (the symptom of the
+            # pre-fix allocation race), keeping the earliest row, then make
+            # (xpub, n) unique so two concurrent invoices can never be
+            # issued the same derivation index / address.
+            conn.execute(
+                "DELETE FROM addresses WHERE rowid NOT IN "
+                "(SELECT MIN(rowid) FROM addresses GROUP BY xpub, n)")
+            conn.execute(
+                "CREATE UNIQUE INDEX IF NOT EXISTS idx_addresses_xpub_n "
+                "ON addresses (xpub, n)")
+        _set_database_schema_version(7, name)
+
+    #if schema_version < 8:
     #   do next migration
 
     new_version = _get_database_schema_version(name)
@@ -130,6 +155,24 @@ def write_to_database(invoice: dict, name: str = DEFAULT_DATABASE) -> None:
             ),
         )
     return
+
+
+def claim_invoice_completion(uuid: str,
+                             name: str = DEFAULT_DATABASE) -> bool:
+    """Atomically mark an invoice completed.
+
+    Returns True only for the first caller to win the claim; every later
+    call for the same uuid returns False. This makes the irreversible
+    side effects of /completepayment (e.g. the Liquid swap payout) run at
+    most once, even under concurrent or replayed requests.
+    """
+    with sqlite3.connect(name) as conn:
+        cur = conn.cursor()
+        cur.execute(
+            "UPDATE payments SET completed = 1 "
+            "WHERE uuid = ? AND (completed IS NULL OR completed = 0)",
+            (uuid,))
+        return cur.rowcount == 1
 
 
 def load_invoices_from_db(where_sql: str, params: tuple = (),

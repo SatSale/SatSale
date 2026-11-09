@@ -2,6 +2,9 @@ name: Python package
 
 on: [push, pull_request]
 
+permissions:
+  contents: read
+
 jobs:
   build:
     name: bitcoind ${{ matrix.bitcoind-version}}, python ${{ matrix.python-version }} on ${{ matrix.os }}
@@ -13,9 +16,9 @@ jobs:
         os: [ubuntu-latest]
 
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - name: Set up Python ${{ matrix.python-version }}
-        uses: actions/setup-python@v7
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
         with:
           python-version: ${{ matrix.python-version }}
       - name: Lint with flake8
@@ -24,7 +27,7 @@ jobs:
           pip3 install flake8
           ./test/lint/lint-python.sh
       - name: Cache bitcoind
-        uses: actions/cache@v6
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         env:
           cache-name: bitcoind
           BITCOIND_VERSION: ${{ matrix.bitcoind-version }}

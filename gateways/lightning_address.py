@@ -39,7 +39,7 @@ def add_ln_address_decorators(app, api, node):
 
             except Exception as e:
                 logging.error(e)
-                return {"status": "ERROR", "reason": e}
+                return {"status": "ERROR", "reason": "Internal error"}
 
     class init_ln_addr_payment(Resource):
         def get(self):
@@ -49,7 +49,17 @@ def add_ln_address_decorators(app, api, node):
                     "reason": "You need to request an ?amount=MSATS",
                 }
 
-            amount_msats = int(request.args.get("amount"))
+            # Amount must be an integer number of msats within the advertised
+            # min/maxSendable bounds; reject anything else rather than mint an
+            # out-of-range or zero invoice.
+            try:
+                amount_msats = int(request.args.get("amount"))
+            except (TypeError, ValueError):
+                return {"status": "ERROR", "reason": "Invalid amount"}
+
+            if not (min_sats * 10 ** 3 <= amount_msats <= max_sats * 10 ** 3):
+                return {"status": "ERROR", "reason": "Amount out of range"}
+
             amount_btc = amount_msats / 10 ** (3 + 8)
 
             logging.info(
@@ -67,7 +77,7 @@ def add_ln_address_decorators(app, api, node):
                 return {"pr": invoice, "routes": []}
             except Exception as e:
                 logging.error(e)
-                return {"status": "ERROR", "reason": e}
+                return {"status": "ERROR", "reason": "Internal error"}
 
     api.add_resource(
         get_ln_address,
