@@ -7,6 +7,7 @@ function payment(payment_data) {
         // If a webhook URL is provided (woocommerce)
         if (payment_data.w_url) {
             invoiceData['w_url'] = payment_data.w_url
+            invoiceData['id'] = payment_data.id
         }
 
         $.get("/api/createpayment", invoiceData).then(function(data) {

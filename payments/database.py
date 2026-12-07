@@ -120,7 +120,13 @@ def migrate_database(name: str = DEFAULT_DATABASE) -> None:
                 "ON addresses (xpub, n)")
         _set_database_schema_version(7, name)
 
-    #if schema_version < 8:
+    if schema_version < 8:
+        _log_migrate_database(7, 8, "Add order_id column to payments table")
+        with sqlite3.connect(name) as conn:
+            conn.execute("ALTER TABLE payments ADD order_id TEXT")
+        _set_database_schema_version(8, name)
+
+    #if schema_version < 9:
     #   do next migration
 
     new_version = _get_database_schema_version(name)
@@ -138,8 +144,8 @@ def write_to_database(invoice: dict, name: str = DEFAULT_DATABASE) -> None:
         cur.execute(
             "INSERT INTO payments (uuid, base_currency, base_value, "
             "btc_value, method, address, time, webhook, rhash, "
-            "bolt11_invoice, message) "
-            "VALUES (?,?,?,?,?,?,?,?,?,?,?)",
+            "bolt11_invoice, message, order_id) "
+            "VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
             (
                 invoice["uuid"],
                 invoice["base_currency"],
@@ -151,7 +157,8 @@ def write_to_database(invoice: dict, name: str = DEFAULT_DATABASE) -> None:
                 invoice["webhook"],
                 invoice["rhash"],
                 invoice["bolt11_invoice"],
-                invoice["message"]
+                invoice["message"],
+                invoice.get("order_id")
             ),
         )
     return
