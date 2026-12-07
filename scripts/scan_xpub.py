@@ -11,10 +11,14 @@ from node import xpub
 def main():
     parser = argparse.ArgumentParser(
         description="Scan xpub for used addresses.")
-    parser.add_argument("--dry-run", action="store_true",
-        help="Only scan addresses but don't update local database")
-    parser.add_argument("-g", "--gap-limit", required=True, dest="gap_limit", type=int,
-        help="Gap limit (how many unused addresses to scan starting from the last known used one)")
+    parser.add_argument(
+        "--dry-run", action="store_true",
+        help="Only scan addresses but don't update local database",
+    )
+    parser.add_argument(
+        "-g", "--gap-limit", required=True, dest="gap_limit", type=int,
+        help="Gap limit (how many unused addresses to scan starting from the last known used one)",
+    )
 
     try:
         args = parser.parse_args()
