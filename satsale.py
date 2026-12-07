@@ -180,6 +180,9 @@ class create_payment(Resource):
                 logging.warning("Rejected webhook URL {}: {}".format(webhook, e))
                 return {"message": "Invalid webhook URL."}, 400
             logging.info("Webhook payment: {}".format(webhook))
+        # Bind the merchant order id to the invoice at creation time so a
+        # paid invoice can only ever confirm the order it was created for.
+        order_id = request.args.get("id")
         payment_message = request.args.get("message")
         if payment_message is not None and len(payment_message) > 35:
             payment_message = payment_message[:35]
@@ -242,6 +245,7 @@ class create_payment(Resource):
             "onchain_dust_limit": config.onchain_dust_limit,
             "ln_upper_limit": config.ln_upper_limit,
             "message": payment_message,
+            "order_id": order_id,
         }
 
         # Get an address / invoice, and create a QR code
@@ -323,7 +327,6 @@ class complete_payment(Resource):
         "Complete Payment"
         """Run post-payment processing such as any webhooks."""
         uuid = request.args.get("uuid")
-        order_id = request.args.get("id")
 
         invoice = database.load_invoice_from_db(uuid)
         status = check_payment_status(uuid)
@@ -356,6 +359,11 @@ class complete_payment(Resource):
                     "Refusing to call invalid webhook {}: {}".format(invoice["webhook"], e)
                 )
                 return {"message": "Invalid webhook URL."}, 400
+            # Only confirm the order id stored with the invoice, never one
+            # supplied by the caller.
+            order_id = invoice.get("order_id")
+            if not order_id:
+                return {"message": "Invoice has no order id."}, 400
             response = woo_webhook.hook(app.config["SECRET_KEY"], invoice, order_id)
 
             if response.status_code != 200:
